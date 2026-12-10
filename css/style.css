@@ -21,6 +21,9 @@
   --color-text-muted: #475569;
   --color-border-input: #5b6b7f;
   --color-border-card: #cbd5e1;
+  --color-error-bg: #fef2f2;
+  --color-error-text: #991b1b;
+  --color-error-border: #dc2626;
   --control-height: 44px;
 }
 
@@ -121,6 +124,19 @@ h2 {
   color: var(--color-primary);
 }
 
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.section-header h2 {
+  margin-bottom: 0;
+}
+
 .type-options {
   display: flex;
   flex-wrap: wrap;
@@ -184,7 +200,6 @@ h2 {
   box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.2);
 }
 
-/* Деталь дизайну: кнопка обміну значень як стриманий акцент */
 .btn-swap {
   align-self: center;
   display: inline-flex;
@@ -223,6 +238,28 @@ h2 {
   background-color: var(--color-primary-hover);
 }
 
+.btn-secondary {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 0.875rem;
+  font-family: inherit;
+  font-weight: 600;
+  color: #ffffff;
+  background-color: var(--color-accent);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  background-color: var(--color-accent-hover);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .result-card {
   background-color: var(--color-result-bg);
   border: 1.5px solid var(--color-accent);
@@ -239,7 +276,33 @@ h2 {
   color: var(--color-result-text);
 }
 
-/* ---------- Список курсів та історії (ПР №7–8) ---------- */
+/* ---------- Список курсів, метадані та стани API (ПР №7–9) ---------- */
+
+.rates-meta {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.rates-status {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.rates-status.is-loading {
+  margin-bottom: 0.75rem;
+  color: var(--color-primary);
+}
+
+.rates-status.is-error {
+  margin-bottom: 0.75rem;
+  padding: 0.65rem 0.9rem;
+  color: var(--color-error-text);
+  background-color: var(--color-error-bg);
+  border: 1px solid var(--color-error-border);
+  border-radius: 6px;
+}
 
 .rates-list,
 .history-list {
