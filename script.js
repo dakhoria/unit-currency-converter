@@ -7,51 +7,43 @@ const rates = {
   UAH: 41.5,
 };
 
-// Поріг, вище якого результат конвертації вважається «великою сумою»
-const LARGE_AMOUNT_THRESHOLD = 10000;
-
-// Виводить усі курси валют у консоль циклом for...of та підраховує їхню кількість
-function printRates(currencyRates) {
-  let count = 0;
-  console.log("--- Актуальні курси валют (до 1 USD) ---");
-
-  for (const currency of Object.keys(currencyRates)) {
-    console.log(`1 USD = ${currencyRates[currency]} ${currency}`);
-    count++;
-  }
-
-  console.log(`Усього доступно валют: ${count}`);
-}
+// Поріг для позначення курсу класом big-rate
+const BIG_RATE_THRESHOLD = 10;
 
 // Стрілкова функція: конвертує суму amount за заданим курсом rate
 const convert = (amount, rate) => amount * rate;
 
-// Класифікує отриманий результат конвертації відносно заданого порога
-function classifyAmount(convertedValue, threshold) {
-  if (convertedValue > threshold) {
-    return "велика сума";
-  } else {
-    return "звичайна сума";
+// Програмно видаляємо статичну заглушку з HTML
+const placeholder = document.querySelector(".rate-placeholder");
+if (placeholder) {
+  placeholder.remove();
+}
+
+// Вибираємо контейнер списку та підсумковий елемент
+const ratesList = document.querySelector("#rates-list");
+const ratesCount = document.querySelector("#rates-count");
+
+// Динамічно рендерить список курсів валют у DOM і оновлює лічильник
+function renderRates(currencyRates) {
+  ratesList.innerHTML = "";
+  const entries = Object.entries(currencyRates);
+
+  for (const [currency, rate] of entries) {
+    const li = document.createElement("li");
+    li.classList.add("rate-item");
+    li.textContent = `${currency}: ${rate}`;
+    li.dataset.rate = rate;
+
+    if (rate > BIG_RATE_THRESHOLD) {
+      li.classList.add("big-rate");
+    }
+
+    ratesList.append(li);
   }
+
+  // Оновлюємо підсумковий елемент із кількістю валют
+  ratesCount.textContent = `Усього валют: ${entries.length}`;
 }
 
-// Демонстрація роботи функцій із тестовими даними
-printRates(rates);
-
-console.log("--- Приклади конвертації ---");
-
-const testCases = [
-  { amount: 100, target: "UAH" },
-  { amount: 350, target: "UAH" },
-  { amount: 250, target: "EUR" },
-];
-
-for (const item of testCases) {
-  const rate = rates[item.target];
-  const result = convert(item.amount, rate);
-  const category = classifyAmount(result, LARGE_AMOUNT_THRESHOLD);
-
-  console.log(
-    `${item.amount} USD = ${result.toFixed(2)} ${item.target} (${category})`,
-  );
-}
+// Викликаємо рендер одразу після завантаження сторінки
+renderRates(rates);
