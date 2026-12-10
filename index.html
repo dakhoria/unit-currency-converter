@@ -7,11 +7,80 @@
     <link rel="stylesheet" href="css/style.css" />
   </head>
   <body>
-    <!-- Шапка з назвою -->
-    <!-- Блок вибору типу конвертації (валюта/довжина/вага) -->
-    <!-- Форма введення значення й одиниць -->
-    <!-- Блок результату -->
-    <!-- Підвал -->
+    <header class="site-header">
+      <h1>Конвертер валют і одиниць</h1>
+      <nav class="nav" aria-label="Розділи сторінки">
+        <a href="#conversion-type">Тип</a>
+        <a href="#conversion-form">Форма</a>
+        <a href="#conversion-result">Результат</a>
+      </nav>
+    </header>
+
+    <main class="layout">
+      <div class="converter-main">
+        <section id="conversion-type" class="section">
+          <h2>Вибір типу конвертації</h2>
+          <div class="type-options">
+            <label class="radio-option">
+              <input type="radio" name="type" value="currency" checked /> Валюта
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="type" value="length" /> Довжина
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="type" value="weight" /> Вага
+            </label>
+          </div>
+        </section>
+
+        <section id="conversion-form" class="section">
+          <h2>Форма конвертації</h2>
+          <form class="form">
+            <div class="form-field">
+              <label for="input-value">Значення для перерахунку:</label>
+              <input
+                type="number"
+                id="input-value"
+                name="amount"
+                min="0"
+                step="0.01"
+                placeholder="100.00"
+                required
+              />
+            </div>
+            <div class="units-row">
+              <div class="form-field">
+                <label for="unit-from">Вихідна одиниця / валюта:</label>
+                <select id="unit-from" name="from">
+                  <option value="UAH">UAH — Українська гривня</option>
+                  <option value="USD">USD — Долар США</option>
+                  <option value="EUR">EUR — Євро</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="unit-to">Цільова одиниця / валюта:</label>
+                <select id="unit-to" name="to">
+                  <option value="USD">USD — Долар США</option>
+                  <option value="UAH">UAH — Українська гривня</option>
+                  <option value="EUR">EUR — Євро</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" class="btn">Розрахувати</button>
+          </form>
+        </section>
+      </div>
+
+      <section id="conversion-result" class="section result-card">
+        <h2>Результат конвертації</h2>
+        <p class="result-value">100.00 UAH = 2.42 USD</p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>Примітка: наведені курси валют є орієнтовними.</p>
+    </footer>
+
     <script src="js/app.js"></script>
   </body>
 </html>
