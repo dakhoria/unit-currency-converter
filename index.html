@@ -62,9 +62,11 @@
               <div class="form-field">
                 <label for="unit-from">Вихідна одиниця / валюта:</label>
                 <select id="unit-from" name="from">
-                  <option value="UAH">UAH — Українська гривня</option>
                   <option value="USD">USD — Долар США</option>
                   <option value="EUR">EUR — Євро</option>
+                  <option value="GBP">GBP — Фунт стерлінгів</option>
+                  <option value="PLN">PLN — Польський злотий</option>
+                  <option value="JPY">JPY — Японська єна</option>
                 </select>
               </div>
               <button
@@ -78,9 +80,11 @@
               <div class="form-field">
                 <label for="unit-to">Цільова одиниця / валюта:</label>
                 <select id="unit-to" name="to">
-                  <option value="USD">USD — Долар США</option>
-                  <option value="UAH">UAH — Українська гривня</option>
                   <option value="EUR">EUR — Євро</option>
+                  <option value="USD">USD — Долар США</option>
+                  <option value="GBP">GBP — Фунт стерлінгів</option>
+                  <option value="PLN">PLN — Польський злотий</option>
+                  <option value="JPY">JPY — Японська єна</option>
                 </select>
               </div>
             </div>
@@ -95,22 +99,27 @@
         </section>
 
         <section id="rates-section" class="section">
-          <h2>Актуальні курси валют (до 1 USD)</h2>
-          <ul id="rates-list" class="rates-list">
-            <li class="rate-placeholder">Завантаження курсів...</li>
-          </ul>
+          <div class="section-header">
+            <h2>Актуальні курси валют (Frankfurter API)</h2>
+            <button type="button" id="refresh-rates-btn" class="btn-secondary">
+              Оновити курси
+            </button>
+          </div>
+          <p id="rates-meta" class="rates-meta"></p>
+          <p id="rates-status" class="rates-status" aria-live="polite"></p>
+          <ul id="rates-list" class="rates-list"></ul>
           <p id="rates-count" class="rates-count">Усього валют: 0</p>
         </section>
       </div>
 
       <section id="conversion-result" class="section result-card">
         <h2>Результат конвертації</h2>
-        <p id="result-value" class="result-value">100.00 UAH = 2.41 USD</p>
+        <p id="result-value" class="result-value">100.00 USD = 92.00 EUR</p>
       </section>
     </main>
 
     <footer class="site-footer">
-      <p>Примітка: наведені курси валют є орієнтовними.</p>
+      <p>Примітка: актуальні курси завантажуються з Frankfurter API (ЄЦБ).</p>
     </footer>
   </body>
 </html>
