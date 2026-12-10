@@ -239,9 +239,10 @@ h2 {
   color: var(--color-result-text);
 }
 
-/* ---------- Список курсів (ПР №7) ---------- */
+/* ---------- Список курсів та історії (ПР №7–8) ---------- */
 
-.rates-list {
+.rates-list,
+.history-list {
   list-style: none;
   margin: 0 0 1rem;
   padding: 0;
