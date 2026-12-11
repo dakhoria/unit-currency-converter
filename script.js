@@ -1,6 +1,7 @@
-console.log("script.js підключено");
+// Обрано Vue 3 (CDN), оскільки він забезпечує лаконічну реактивність (data, computed, v-for)
+// без потреби в Node.js, збірнику або повільній трансляції JSX через Babel у браузері.
+// Ручний DOM-рендер із ПР №7 (renderRates / createElement / innerHTML) замінено компонентами Vue.
 
-// Публічний ExchangeRate-API (без ключа, підтримує CORS для браузера)
 const API_URL = "https://open.er-api.com/v6/latest/USD";
 const TARGET_CURRENCIES = ["EUR", "GBP", "PLN", "JPY"];
 
@@ -12,215 +13,183 @@ const FALLBACK_RATES = {
   JPY: 152.0,
 };
 
-let rates = { ...FALLBACK_RATES };
-const BIG_RATE_THRESHOLD = 10;
+// Компонент форми конвертера (варіант 6): власний реактивний стан і computed-результат
+const ConverterForm = {
+  props: {
+    rates: { type: Object, required: true },
+  },
+  emits: ["save"],
+  data() {
+    return {
+      amount: 100,
+      fromUnit: "USD",
+      toUnit: "EUR",
+      currencies: [
+        { code: "USD", label: "USD — Долар США" },
+        { code: "EUR", label: "EUR — Євро" },
+        { code: "GBP", label: "GBP — Фунт стерлінгів" },
+        { code: "PLN", label: "PLN — Польський злотий" },
+        { code: "JPY", label: "JPY — Японська єна" },
+      ],
+    };
+  },
+  computed: {
+    // Похідне значення: перераховується автоматично при зміні amount, fromUnit або toUnit
+    result() {
+      const val = Number(this.amount);
+      if (!val || val <= 0) return null;
+      const fromRate = this.rates[this.fromUnit] ?? 1;
+      const toRate = this.rates[this.toUnit] ?? 1;
+      return (val / fromRate) * toRate;
+    },
+    formattedResult() {
+      if (this.result === null) return "Введіть додатну суму";
+      return `${Number(this.amount).toFixed(2)} ${this.fromUnit} = ${this.result.toFixed(2)} ${this.toUnit}`;
+    },
+  },
+  methods: {
+    swapUnits() {
+      const temp = this.fromUnit;
+      this.fromUnit = this.toUnit;
+      this.toUnit = temp;
+    },
+    saveToHistory() {
+      if (this.result === null) return;
+      this.$emit("save", {
+        id: Date.now(),
+        amount: Number(this.amount),
+        from: this.fromUnit,
+        to: this.toUnit,
+        result: this.result,
+      });
+    },
+  },
+  template: `
+        <section id="conversion-form" class="section">
+            <h2>Форма конвертації (Vue 3)</h2>
+            <form class="form" @submit.prevent="saveToHistory">
+                <div class="form-field">
+                    <label for="input-value">Значення для перерахунку:</label>
+                    <input type="number" id="input-value" v-model.number="amount" min="0.01" step="0.01" required>
+                </div>
+                <div class="units-row">
+                    <div class="form-field">
+                        <label for="unit-from">Вихідна валюта:</label>
+                        <select id="unit-from" v-model="fromUnit">
+                            <option v-for="c in currencies" :key="c.code" :value="c.code">{{ c.label }}</option>
+                        </select>
+                    </div>
+                    <button type="button" class="btn-swap" @click="swapUnits" title="Поміняти місцями">⇄</button>
+                    <div class="form-field">
+                        <label for="unit-to">Цільова валюта:</label>
+                        <select id="unit-to" v-model="toUnit">
+                            <option v-for="c in currencies" :key="c.code" :value="c.code">{{ c.label }}</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="live-result-box">
+                    <span class="live-result-label">Автоматичний результат:</span>
+                    <strong class="result-value">{{ formattedResult }}</strong>
+                </div>
+                <button type="submit" class="btn" :disabled="result === null">Зберегти в історію</button>
+            </form>
+        </section>
+    `,
+};
 
-// Стрілкова функція: конвертує суму amount за заданим курсом rate
-const convert = (amount, rate) => amount * rate;
+// Компонент списку курсів: отримує масив через props, рендерить v-for із :key
+const RatesList = {
+  props: {
+    items: { type: Array, required: true },
+    meta: { type: String, default: "" },
+    status: { type: String, default: "" },
+    isError: { type: Boolean, default: false },
+    isLoading: { type: Boolean, default: false },
+  },
+  emits: ["refresh"],
+  template: `
+        <section id="rates-section" class="section">
+            <div class="section-header">
+                <h2>Актуальні курси валют</h2>
+                <button type="button" class="btn-secondary" :disabled="isLoading" @click="$emit('refresh')">
+                    {{ isLoading ? 'Завантаження...' : 'Оновити курси' }}
+                </button>
+            </div>
+            <p v-if="meta" class="rates-meta">{{ meta }}</p>
+            <p v-if="status" :class="['rates-status', isError ? 'is-error' : 'is-loading']">{{ status }}</p>
+            <ul id="rates-list" class="rates-list">
+                <li v-for="item in items" :key="item.code"
+                    :class="['rate-item', { 'big-rate': item.rate > 10 }]"
+                    :data-rate="item.rate">
+                    {{ item.code }}: {{ item.rate }}
+                </li>
+            </ul>
+            <p class="rates-count">Усього валют: {{ items.length }}</p>
+        </section>
+    `,
+};
 
-// Перераховує суму з вихідної валюти у цільову через базову валюту USD
-function convertCurrency(amount, fromCurrency, toCurrency) {
-  const fromRate = rates[fromCurrency] ?? 1;
-  const toRate = rates[toCurrency] ?? 1;
-  const amountInUsd = amount / fromRate;
-  return convert(amountInUsd, toRate);
-}
+// Кореневий застосунок Vue 3
+Vue.createApp({
+  components: { ConverterForm, RatesList },
+  data() {
+    return {
+      rates: { ...FALLBACK_RATES },
+      meta: "",
+      status: "",
+      isError: false,
+      isLoading: false,
+      history: [],
+    };
+  },
+  computed: {
+    ratesArray() {
+      return Object.entries(this.rates).map(([code, rate]) => ({ code, rate }));
+    },
+  },
+  methods: {
+    addHistoryItem(entry) {
+      this.history.unshift(entry);
+    },
+    removeHistoryItem(id) {
+      this.history = this.history.filter((item) => item.id !== id);
+    },
+    async loadRates() {
+      this.isLoading = true;
+      this.isError = false;
+      this.status = "Завантаження курсів...";
 
-// Вибір елементів DOM
-const converterForm = document.querySelector("#converter-form");
-const amountInput = document.querySelector("#input-value");
-const fromSelect = document.querySelector("#unit-from");
-const toSelect = document.querySelector("#unit-to");
-const swapBtn = document.querySelector(".btn-swap");
-const resultValue = document.querySelector("#result-value");
-const ratesList = document.querySelector("#rates-list");
-const ratesCount = document.querySelector("#rates-count");
-const ratesMeta = document.querySelector("#rates-meta");
-const ratesStatus = document.querySelector("#rates-status");
-const refreshRatesBtn = document.querySelector("#refresh-rates-btn");
-const historyList = document.querySelector("#history-list");
-const historyCount = document.querySelector("#history-count");
+      try {
+        const response = await fetch(API_URL, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
 
-const conversionHistory = [];
-
-// Керує станом завантаження (текст + блокування кнопки «Оновити курси»)
-function setLoadingState(isLoading) {
-  refreshRatesBtn.disabled = isLoading;
-  if (isLoading) {
-    ratesStatus.textContent = "Завантаження курсів...";
-    ratesStatus.className = "rates-status is-loading";
-  }
-}
-
-// Виводить повідомлення про помилку користувачу
-function showError(message) {
-  ratesStatus.textContent = message;
-  ratesStatus.className = "rates-status is-error";
-}
-
-// Очищує повідомлення статусу після успішного завантаження
-function clearStatus() {
-  ratesStatus.textContent = "";
-  ratesStatus.className = "rates-status";
-}
-
-// Динамічно рендерить список курсів валют у DOM і оновлює лічильник (ПР №7)
-function renderRates(currencyRates) {
-  ratesList.innerHTML = "";
-  const entries = Object.entries(currencyRates);
-
-  for (const [currency, rate] of entries) {
-    const li = document.createElement("li");
-    li.classList.add("rate-item");
-    li.textContent = `${currency}: ${rate}`;
-    li.dataset.rate = rate;
-
-    if (rate > BIG_RATE_THRESHOLD) {
-      li.classList.add("big-rate");
-    }
-
-    ratesList.append(li);
-  }
-
-  ratesCount.textContent = `Усього валют: ${entries.length}`;
-}
-
-// Динамічно рендерить список історії конвертацій (ПР №8)
-function renderHistory(items) {
-  historyList.innerHTML = "";
-
-  for (const item of items) {
-    const li = document.createElement("li");
-    li.classList.add("rate-item");
-    li.dataset.amount = item.amount;
-    li.textContent = `${item.amount.toFixed(2)} ${item.from} = ${item.result.toFixed(2)} ${item.to}`;
-    historyList.append(li);
-  }
-
-  historyCount.textContent = `Записів в історії: ${items.length}`;
-}
-
-// Миттєво оновлює блок результату на основі поточних значень полів
-function updateLiveResult() {
-  const amount = Number(amountInput.value);
-  if (!amountInput.value || Number.isNaN(amount) || amount <= 0) {
-    return;
-  }
-
-  const from = fromSelect.value;
-  const to = toSelect.value;
-  const converted = convertCurrency(amount, from, to);
-  resultValue.textContent = `${amount.toFixed(2)} ${from} = ${converted.toFixed(2)} ${to}`;
-}
-
-// Асинхронно завантажує актуальні курси через Fetch API (https://open.er-api.com)
-async function loadRates() {
-  setLoadingState(true);
-
-  try {
-    const response = await fetch(API_URL, { cache: "no-store" });
-
-    if (response.status === 422 || response.status === 404) {
-      throw new Error("INVALID_CURRENCY");
-    }
-
-    if (!response.ok) {
-      throw new Error(`HTTP error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    console.log("Отримано дані API:", data);
-
-    if (data.result && data.result !== "success") {
-      throw new Error("INVALID_CURRENCY");
-    }
-
-    const base = data.base_code || "USD";
-    const filteredRates = { [base]: 1 };
-
-    for (const code of TARGET_CURRENCIES) {
-      if (typeof data.rates?.[code] === "number") {
-        filteredRates[code] = Number(data.rates[code].toFixed(4));
+        const base = data.base_code || "USD";
+        const nextRates = { [base]: 1 };
+        for (const code of TARGET_CURRENCIES) {
+          if (typeof data.rates?.[code] === "number") {
+            nextRates[code] = Number(data.rates[code].toFixed(4));
+          }
+        }
+        this.rates = nextRates;
+        const dateLabel = data.time_last_update_utc
+          ? data.time_last_update_utc.slice(0, 16)
+          : "актуальні";
+        this.meta = `Базова валюта: ${base} · Оновлено: ${dateLabel}`;
+        this.status = "";
+      } catch (error) {
+        this.rates = { ...FALLBACK_RATES };
+        this.meta = "Базова валюта: USD · Резервні курси";
+        this.isError = true;
+        this.status =
+          "Не вдалося завантажити курси валют. Перевірте підключення до інтернету.";
+        console.error("Помилка завантаження курсів:", error);
+      } finally {
+        this.isLoading = false;
       }
-    }
-
-    rates = filteredRates;
-    const dateLabel = data.time_last_update_utc
-      ? data.time_last_update_utc.slice(0, 16)
-      : "актуальні";
-    ratesMeta.textContent = `Базова валюта: ${base} · Оновлено: ${dateLabel}`;
-
-    renderRates(rates);
-    updateLiveResult();
-    clearStatus();
-  } catch (error) {
-    rates = { ...FALLBACK_RATES };
-    ratesMeta.textContent = "Базова валюта: USD · Резервні курси";
-    renderRates(rates);
-    updateLiveResult();
-
-    if (error.message === "INVALID_CURRENCY") {
-      showError("Перевірте код валюти.");
-    } else {
-      showError(
-        "Не вдалося завантажити курси валют. Перевірте підключення до інтернету.",
-      );
-    }
-    console.error("Помилка завантаження курсів:", error);
-  } finally {
-    setLoadingState(false);
-  }
-}
-
-// Обробник input: клієнтська валідація суми через Constraint Validation API
-amountInput.addEventListener("input", () => {
-  const val = Number(amountInput.value);
-
-  if (amountInput.value !== "" && val <= 0) {
-    amountInput.setCustomValidity("Сума має бути додатною");
-  } else {
-    amountInput.setCustomValidity("");
-    updateLiveResult();
-  }
-});
-
-// Обробники change на select: миттєвий перерахунок результату без сабміту форми
-fromSelect.addEventListener("change", updateLiveResult);
-toSelect.addEventListener("change", updateLiveResult);
-
-// Обробник click на кнопці обміну валют «⇄»
-swapBtn.addEventListener("click", () => {
-  const temp = fromSelect.value;
-  fromSelect.value = toSelect.value;
-  toSelect.value = temp;
-  updateLiveResult();
-});
-
-// Обробник click на кнопці «Оновити курси» (повторний запит без перезавантаження)
-refreshRatesBtn.addEventListener("click", loadRates);
-
-// Обробник submit форми: збереження результату в історію без перезавантаження сторінки
-converterForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-
-  const amount = Number(amountInput.value);
-  if (amount <= 0) {
-    amountInput.setCustomValidity("Сума має бути додатною");
-    amountInput.reportValidity();
-    return;
-  }
-
-  const from = fromSelect.value;
-  const to = toSelect.value;
-  const result = convertCurrency(amount, from, to);
-
-  resultValue.textContent = `${amount.toFixed(2)} ${from} = ${result.toFixed(2)} ${to}`;
-
-  conversionHistory.push({ amount, from, to, result });
-  renderHistory(conversionHistory);
-  converterForm.reset();
-});
-
-// Початкова ініціалізація: завантаження курсів із API та рендер історії
-renderHistory(conversionHistory);
-loadRates();
+    },
+  },
+  mounted() {
+    this.loadRates();
+  },
+}).mount("#app");
