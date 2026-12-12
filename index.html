@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Конвертер валют і одиниць</title>
+    <title>Конвертер валют і одиниць — SPA</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -15,44 +15,45 @@
     <script src="script.js" defer></script>
   </head>
   <body>
-    <header class="site-header">
-      <h1>Конвертер валют і одиниць</h1>
-      <nav class="nav" aria-label="Розділи сторінки">
-        <a href="#conversion-form">Конвертер</a>
-        <a href="#chart-section">Графік</a>
-        <a href="#history-section">Історія</a>
-        <a href="#rates-section">Курси</a>
-      </nav>
-    </header>
-
     <div id="app">
-      <main class="layout">
-        <div class="converter-main">
-          <converter-form
-            :rates="rates"
-            @save="addHistoryItem"
-          ></converter-form>
+      <header class="site-header">
+        <h1>
+          <a href="#/" data-link class="brand-link"
+            >Конвертер валют і одиниць</a
+          >
+        </h1>
+        <nav class="nav" aria-label="Навігація SPA">
+          <a
+            href="#/"
+            data-link
+            :class="{ 'is-active': currentView === 'home' }"
+            >Конвертер</a
+          >
+          <a
+            href="#/history"
+            data-link
+            :class="{ 'is-active': currentView === 'history' || currentView === 'history-detail' }"
+          >
+            Історія ({{ history.length }})
+          </a>
+          <a
+            href="#/unknown-route"
+            data-link
+            :class="{ 'is-active': currentView === 'not-found' }"
+            >Тест 404</a
+          >
+        </nav>
+      </header>
 
-          <section id="chart-section" class="section">
-            <div class="section-header">
-              <h2>Міні-графік історії конвертацій (Canvas)</h2>
-              <button
-                type="button"
-                class="btn-secondary"
-                @click="replayChartAnimation"
-                :disabled="history.length === 0"
-              >
-                Повторити анімацію
-              </button>
-            </div>
-            <p class="rates-meta">
-              Останні збережені результати конвертацій з IndexedDB (хронологічно
-              зліва направо)
-            </p>
-            <div class="chart-wrapper">
-              <canvas id="history-chart" width="560" height="220"></canvas>
-            </div>
-          </section>
+      <main class="spa-container">
+        <!-- Маршрут "/" : Форма конвертації + Актуальні курси -->
+        <div v-if="currentView === 'home'" class="layout">
+          <div class="converter-main">
+            <converter-form
+              :rates="rates"
+              @save="addHistoryItem"
+            ></converter-form>
+          </div>
 
           <rates-list
             :items="ratesArray"
@@ -64,51 +65,163 @@
           ></rates-list>
         </div>
 
-        <section id="history-section" class="section result-card">
-          <h2>Історія конвертацій</h2>
-          <p v-if="storageError" class="rates-status is-error">
-            {{ storageError }}
-          </p>
-          <p v-if="history.length === 0" class="rates-meta">
-            Збережених конвертацій ще немає.
-          </p>
-          <ul v-else id="history-list" class="history-list">
-            <li
-              v-for="entry in history"
-              :key="entry.id"
-              class="rate-item history-row"
-            >
-              <div class="history-info">
-                <span
-                  >{{ Number(entry.amount).toFixed(2) }} {{ entry.from }} = {{
-                  Number(entry.result).toFixed(2) }} {{ entry.to }}</span
+        <!-- Маршрут "/history" : Історія з IndexedDB + Анімований Canvas-графік -->
+        <div v-else-if="currentView === 'history'" class="layout">
+          <div class="converter-main">
+            <section id="chart-section" class="section">
+              <div class="section-header">
+                <h2>Міні-графік історії конвертацій (Canvas)</h2>
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  @click="replayChartAnimation"
+                  :disabled="history.length === 0"
                 >
-                <small class="history-time"
-                  >{{ formatTimestamp(entry.timestamp) }}</small
+                  Повторити анімацію
+                </button>
+              </div>
+              <p class="rates-meta">
+                Останні збережені результати конвертацій з IndexedDB
+                (хронологічно зліва направо)
+              </p>
+              <div class="chart-wrapper">
+                <canvas id="history-chart" width="560" height="220"></canvas>
+              </div>
+            </section>
+          </div>
+
+          <section id="history-section" class="section result-card">
+            <div class="section-header">
+              <h2>Історія конвертацій</h2>
+              <a href="#/" data-link class="btn-link">← До конвертера</a>
+            </div>
+            <p v-if="storageError" class="rates-status is-error">
+              {{ storageError }}
+            </p>
+            <p v-if="history.length === 0" class="rates-meta">
+              Збережених конвертацій ще немає. Перейдіть у «Конвертер» та
+              збережіть операцію.
+            </p>
+            <ul v-else id="history-list" class="history-list">
+              <li
+                v-for="entry in history"
+                :key="entry.id"
+                class="rate-item history-row"
+              >
+                <div class="history-info">
+                  <span
+                    >{{ Number(entry.amount).toFixed(2) }} {{ entry.from }} = {{
+                    Number(entry.result).toFixed(2) }} {{ entry.to }}</span
+                  >
+                  <small class="history-time"
+                    >{{ formatTimestamp(entry.timestamp) }}</small
+                  >
+                </div>
+                <div class="history-actions">
+                  <a
+                    :href="'#/history/' + entry.id"
+                    data-link
+                    class="btn-detail"
+                    >Деталі</a
+                  >
+                  <button
+                    type="button"
+                    class="btn-remove"
+                    @click="removeHistoryItem(entry.id)"
+                    title="Видалити"
+                  >
+                    ×
+                  </button>
+                </div>
+              </li>
+            </ul>
+            <p class="rates-count">
+              Останні записи (до 10): {{ history.length }}
+            </p>
+          </section>
+        </div>
+
+        <!-- Маршрут "/history/:id" : Деталі однієї операції -->
+        <div v-else-if="currentView === 'history-detail'" class="single-view">
+          <section class="section detail-card">
+            <div class="section-header">
+              <h2>Деталі операції #{{ routeParams.id }}</h2>
+              <a href="#/history" data-link class="btn-secondary"
+                >← Назад до історії</a
+              >
+            </div>
+
+            <div v-if="selectedRecord" class="detail-grid">
+              <div class="detail-item">
+                <span class="detail-label">ID запису (IndexedDB):</span>
+                <strong class="detail-value">{{ selectedRecord.id }}</strong>
+              </div>
+              <div class="detail-item">
+                <span class="detail-label">Вихідна сума:</span>
+                <strong class="detail-value"
+                  >{{ Number(selectedRecord.amount).toFixed(2) }} {{
+                  selectedRecord.from }}</strong
                 >
               </div>
-              <button
-                type="button"
-                class="btn-remove"
-                @click="removeHistoryItem(entry.id)"
-                title="Видалити"
-              >
-                ×
-              </button>
-            </li>
-          </ul>
-          <p class="rates-count">
-            Останні записи (до 10): {{ history.length }}
-          </p>
-        </section>
-      </main>
-    </div>
+              <div class="detail-item">
+                <span class="detail-label">Результат конвертації:</span>
+                <strong class="detail-value detail-highlight"
+                  >{{ Number(selectedRecord.result).toFixed(2) }} {{
+                  selectedRecord.to }}</strong
+                >
+              </div>
+              <div class="detail-item">
+                <span class="detail-label">Напрямок:</span>
+                <strong class="detail-value"
+                  >{{ selectedRecord.from }} → {{ selectedRecord.to }}</strong
+                >
+              </div>
+              <div class="detail-item">
+                <span class="detail-label">Ефективний курс:</span>
+                <strong class="detail-value"
+                  >1 {{ selectedRecord.from }} = {{ (selectedRecord.result /
+                  selectedRecord.amount).toFixed(4) }} {{ selectedRecord.to
+                  }}</strong
+                >
+              </div>
+              <div class="detail-item">
+                <span class="detail-label">Дата та час:</span>
+                <strong class="detail-value"
+                  >{{ formatTimestamp(selectedRecord.timestamp) }}</strong
+                >
+              </div>
+            </div>
 
-    <footer class="site-footer">
-      <p>
-        Примітка: реалізовано на Vue 3 (CDN), історія зберігається в IndexedDB
-        та візуалізується на Canvas.
-      </p>
-    </footer>
+            <div v-else class="not-found-box">
+              <p class="rates-status is-error">
+                Операцію з ID {{ routeParams.id }} не знайдено у сховищі.
+              </p>
+              <a href="#/history" data-link class="btn"
+                >Повернутися до історії</a
+              >
+            </div>
+          </section>
+        </div>
+
+        <!-- 404 : Неіснуючий маршрут -->
+        <div v-else class="single-view">
+          <section class="section not-found-box">
+            <h2>404 — Сторінку не знайдено</h2>
+            <p class="rates-meta">
+              Маршрут <strong>{{ currentPath }}</strong> не існує в цьому
+              застосунку.
+            </p>
+            <a href="#/" data-link class="btn">На головну</a>
+          </section>
+        </div>
+      </main>
+
+      <footer class="site-footer">
+        <p>
+          Примітка: SPA на Vue 3 (CDN) із власною hash-маршрутизацією, IndexedDB
+          та Canvas API.
+        </p>
+      </footer>
+    </div>
   </body>
 </html>
