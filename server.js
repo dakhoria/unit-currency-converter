@@ -1,7 +1,4 @@
-// Практикум 14: локальний Node.js HTTP-сервер (варіант 6 — Конвертер валют)
-// Роздає статичні файли застосунку та надає JSON API:
-//   GET /api/rates                            -> локальний об'єкт курсів валют
-//   GET /api/rates?from=USD&to=UAH&amount=100 -> обчислення конвертації на сервері (або 404)
+// Практикум 14–15: локальний Node.js HTTP-сервер (варіант 6 — Конвертер валют)
 
 const http = require("http");
 const fs = require("fs");
@@ -10,7 +7,6 @@ const path = require("path");
 const PORT = 3000;
 const PUBLIC_DIR = __dirname;
 
-// Локальний об'єкт курсів валют відносно базової валюти USD
 const LOCAL_RATES = {
   USD: 1,
   EUR: 0.9254,
@@ -61,22 +57,22 @@ const server = http.createServer((req, res) => {
   const parsedUrl = new URL(req.url, `http://${req.headers.host}`);
   const pathname = parsedUrl.pathname;
 
-  // 1. Обробка API-ендпоінта /api/rates
   if (pathname === "/api/rates" && req.method === "GET") {
     const fromParam = parsedUrl.searchParams.get("from");
     const toParam = parsedUrl.searchParams.get("to");
     const amountParam = parsedUrl.searchParams.get("amount");
 
-    // Якщо передано query-параметри from та to — обчислюємо конвертацію на сервері
     if (fromParam || toParam) {
-      const from = (fromParam || "USD").toUpperCase();
-      const to = (toParam || "UAH").toUpperCase();
+      const fromRaw = fromParam || "USD";
+      const toRaw = toParam || "UAH";
+      const from = fromRaw.toUpperCase();
+      const to = toRaw.toUpperCase();
       const amount = amountParam !== null ? Number(amountParam) : 1;
 
       if (!LOCAL_RATES[from] || !LOCAL_RATES[to]) {
         return sendJson(res, 404, {
           result: "error",
-          error: `Непідтримуваний код валюти: ${!LOCAL_RATES[from] ? from : to}`,
+          error: `Непідтримуваний код валюти: ${!LOCAL_RATES[from] ? fromRaw : toRaw}`,
           supported: Object.keys(LOCAL_RATES),
         });
       }
@@ -102,7 +98,6 @@ const server = http.createServer((req, res) => {
       });
     }
 
-    // Інакше повертаємо повний об'єкт локальних курсів валют
     return sendJson(res, 200, {
       result: "success",
       provider: "Local Node.js Server",
@@ -112,7 +107,6 @@ const server = http.createServer((req, res) => {
     });
   }
 
-  // 2. Будь-який неіснуючий /api/* маршрут -> 404 JSON
   if (pathname.startsWith("/api/")) {
     return sendJson(res, 404, {
       result: "error",
@@ -120,14 +114,9 @@ const server = http.createServer((req, res) => {
     });
   }
 
-  // 3. Роздача статичних файлів клієнтської частини
   serveStaticFile(res, pathname);
 });
 
 server.listen(PORT, () => {
   console.log(`Сервер запущено на http://localhost:${PORT}`);
-  console.log(`API курсів: http://localhost:${PORT}/api/rates`);
-  console.log(
-    `Конвертація: http://localhost:${PORT}/api/rates?from=USD&to=UAH&amount=100`,
-  );
 });

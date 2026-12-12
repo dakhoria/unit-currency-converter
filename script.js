@@ -1,5 +1,4 @@
-// Практикум 14: SPA + клієнтський fetch перемкнуто на локальний Node.js сервер (/api/rates)
-// Маршрути: "/" (конвертер + курси), "/history" (історія + Canvas), "/history/:id" (деталі), 404.
+// Практикум 15: аудит безпеки, захист від XSS (безпечний вивід тексту замість innerHTML + escapeHtml)
 
 const API_URL = "/api/rates";
 const TARGET_CURRENCIES = ["EUR", "GBP", "PLN", "JPY", "UAH"];
@@ -20,7 +19,16 @@ const FALLBACK_RATES = {
   UAH: 41.65,
 };
 
-// ---------- Клієнтський роутер SPA (hash-based) ----------
+function escapeHtml(str) {
+  const map = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  };
+  return String(str).replace(/[&<>"']/g, (ch) => map[ch]);
+}
 
 const routes = [
   { path: "/", view: "home" },
@@ -75,8 +83,6 @@ document.addEventListener("click", (event) => {
   navigate(targetPath);
 });
 
-// ---------- Робота з localStorage ----------
-
 function saveToLocalStorage(items) {
   try {
     localStorage.setItem(LS_HISTORY_KEY, JSON.stringify(items));
@@ -95,8 +101,6 @@ function loadFromLocalStorage() {
     return [];
   }
 }
-
-// ---------- Робота з IndexedDB (Promise-обгортка та CRUD-операції) ----------
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -179,8 +183,6 @@ function getLatestTen(items) {
     .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
     .slice(0, MAX_HISTORY_ITEMS);
 }
-
-// ---------- Canvas API: анімований міні-графік історії конвертацій ----------
 
 function drawHistoryChartFrame(canvas, items, progress) {
   const ctx = canvas.getContext("2d");
@@ -294,8 +296,6 @@ function drawHistoryChartFrame(canvas, items, progress) {
     ctx.fillText(pt.label, pt.x, pt.y - 11);
   }
 }
-
-// ---------- Компоненти Vue 3 ----------
 
 const ConverterForm = {
   props: {
@@ -427,6 +427,9 @@ Vue.createApp({
       storageError: "",
       useFallbackStorage: false,
       chartFrameId: null,
+      serverCheckCode: "UAH",
+      serverCheckMessage: "",
+      serverCheckIsError: false,
     };
   },
   computed: {
@@ -466,6 +469,28 @@ Vue.createApp({
       } else {
         this.currentView = "not-found";
         this.routeParams = {};
+      }
+    },
+    async checkCurrencyOnServer() {
+      try {
+        const query = encodeURIComponent(this.serverCheckCode.trim());
+        const response = await fetch(
+          `/api/rates?from=USD&to=${query}&amount=100`,
+        );
+        const data = await response.json();
+
+        if (!response.ok) {
+          this.serverCheckIsError = true;
+          this.serverCheckMessage = data.error || "Помилка сервера";
+          return;
+        }
+
+        this.serverCheckIsError = false;
+        this.serverCheckMessage = `Сервер: ${data.amount} ${data.from} = ${data.converted} ${data.to} (курс ${data.rate})`;
+      } catch (error) {
+        this.serverCheckIsError = true;
+        this.serverCheckMessage =
+          "Не вдалося звернутися до локального сервера.";
       }
     },
     formatTimestamp(ts) {

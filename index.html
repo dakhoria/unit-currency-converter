@@ -46,13 +46,46 @@
       </header>
 
       <main class="spa-container">
-        <!-- Маршрут "/" : Форма конвертації + Актуальні курси -->
         <div v-if="currentView === 'home'" class="layout">
           <div class="converter-main">
             <converter-form
               :rates="rates"
               @save="addHistoryItem"
             ></converter-form>
+
+            <section id="security-check" class="section">
+              <h2>Перевірка коду валюти на сервері (API + XSS-захист)</h2>
+              <p class="rates-meta">
+                Надсилає запит
+                <code>GET /api/rates?from=USD&amp;to=...&amp;amount=100</code>
+                на локальний Node.js сервер.
+              </p>
+              <form class="form" @submit.prevent="checkCurrencyOnServer">
+                <div class="units-row">
+                  <div class="form-field">
+                    <label for="server-currency-input"
+                      >Код цільової валюти (наприклад, UAH або тестовий
+                      рядок):</label
+                    >
+                    <input
+                      type="text"
+                      id="server-currency-input"
+                      v-model="serverCheckCode"
+                      placeholder="UAH"
+                    />
+                  </div>
+                  <button type="submit" class="btn">Перевірити</button>
+                </div>
+                <!-- БЕЗПЕЧНО (ПІСЛЯ виправлення): текстова інтерполяція (еквівалент textContent) -->
+                <p
+                  v-if="serverCheckMessage"
+                  id="server-check-output"
+                  :class="['rates-status', serverCheckIsError ? 'is-error' : 'is-loading']"
+                >
+                  {{ serverCheckMessage }}
+                </p>
+              </form>
+            </section>
           </div>
 
           <rates-list
@@ -65,7 +98,6 @@
           ></rates-list>
         </div>
 
-        <!-- Маршрут "/history" : Історія з IndexedDB + Анімований Canvas-графік -->
         <div v-else-if="currentView === 'history'" class="layout">
           <div class="converter-main">
             <section id="chart-section" class="section">
@@ -141,7 +173,6 @@
           </section>
         </div>
 
-        <!-- Маршрут "/history/:id" : Деталі однієї операції -->
         <div v-else-if="currentView === 'history-detail'" class="single-view">
           <section class="section detail-card">
             <div class="section-header">
@@ -203,7 +234,6 @@
           </section>
         </div>
 
-        <!-- 404 : Неіснуючий маршрут -->
         <div v-else class="single-view">
           <section class="section not-found-box">
             <h2>404 — Сторінку не знайдено</h2>
@@ -218,8 +248,8 @@
 
       <footer class="site-footer">
         <p>
-          Примітка: SPA на Vue 3 (CDN) із власною hash-маршрутизацією, IndexedDB
-          та Canvas API.
+          Примітка: SPA на Vue 3 (CDN), Node.js API, IndexedDB, Canvas API та
+          XSS-захист.
         </p>
       </footer>
     </div>
