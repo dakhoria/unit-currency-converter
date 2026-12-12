@@ -19,6 +19,7 @@
       <h1>Конвертер валют і одиниць</h1>
       <nav class="nav" aria-label="Розділи сторінки">
         <a href="#conversion-form">Конвертер</a>
+        <a href="#chart-section">Графік</a>
         <a href="#history-section">Історія</a>
         <a href="#rates-section">Курси</a>
       </nav>
@@ -31,6 +32,27 @@
             :rates="rates"
             @save="addHistoryItem"
           ></converter-form>
+
+          <section id="chart-section" class="section">
+            <div class="section-header">
+              <h2>Міні-графік історії конвертацій (Canvas)</h2>
+              <button
+                type="button"
+                class="btn-secondary"
+                @click="replayChartAnimation"
+                :disabled="history.length === 0"
+              >
+                Повторити анімацію
+              </button>
+            </div>
+            <p class="rates-meta">
+              Останні збережені результати конвертацій з IndexedDB (хронологічно
+              зліва направо)
+            </p>
+            <div class="chart-wrapper">
+              <canvas id="history-chart" width="560" height="220"></canvas>
+            </div>
+          </section>
 
           <rates-list
             :items="ratesArray"
@@ -84,8 +106,8 @@
 
     <footer class="site-footer">
       <p>
-        Примітка: реалізовано на Vue 3 (CDN), історія зберігається в IndexedDB /
-        localStorage.
+        Примітка: реалізовано на Vue 3 (CDN), історія зберігається в IndexedDB
+        та візуалізується на Canvas.
       </p>
     </footer>
   </body>
