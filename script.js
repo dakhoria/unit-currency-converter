@@ -1,5 +1,5 @@
-// Практикум 11: збереження історії конвертацій у localStorage та IndexedDB (варіант 6)
-// Схема IndexedDB: база "ConverterDB" (v1), object store "history" (keyPath: "id", autoIncrement: true)
+// Практикум 12: анімований міні-графік історії конвертацій на Canvas (варіант 6)
+// Дані беруться з IndexedDB/localStorage (ПР №11), анімація працює через requestAnimationFrame.
 
 const API_URL = "https://open.er-api.com/v6/latest/USD";
 const TARGET_CURRENCIES = ["EUR", "GBP", "PLN", "JPY"];
@@ -19,7 +19,7 @@ const FALLBACK_RATES = {
   JPY: 152.0,
 };
 
-// ---------- Робота з localStorage (JSON.stringify / JSON.parse + try/catch) ----------
+// ---------- Робота з localStorage ----------
 
 function saveToLocalStorage(items) {
   try {
@@ -42,7 +42,6 @@ function loadFromLocalStorage() {
 
 // ---------- Робота з IndexedDB (Promise-обгортка та CRUD-операції) ----------
 
-// Відкриває базу ConverterDB і створює object store "history" при першому запуску
 function openDB() {
   return new Promise((resolve, reject) => {
     if (!("indexedDB" in window)) {
@@ -66,7 +65,6 @@ function openDB() {
   });
 }
 
-// Додає або оновлює запис конвертації в IndexedDB через транзакцію readwrite
 async function addItem(record) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
@@ -77,7 +75,6 @@ async function addItem(record) {
   });
 }
 
-// Зчитує всі записи історії конвертацій з IndexedDB через транзакцію readonly
 async function getAllItems() {
   const db = await openDB();
   return new Promise((resolve, reject) => {
@@ -88,7 +85,6 @@ async function getAllItems() {
   });
 }
 
-// Видаляє запис за id з IndexedDB через транзакцію readwrite
 async function deleteItem(id) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
@@ -99,7 +95,6 @@ async function deleteItem(id) {
   });
 }
 
-// Одноразова міграція наявних даних із localStorage в IndexedDB
 async function migrateFromLocalStorage() {
   if (localStorage.getItem(LS_MIGRATED_KEY) === "true") {
     return;
@@ -123,11 +118,135 @@ async function migrateFromLocalStorage() {
   localStorage.setItem(LS_MIGRATED_KEY, "true");
 }
 
-// Повертає останні 10 записів, відсортованих за timestamp (від найновішого)
 function getLatestTen(items) {
   return [...items]
     .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
     .slice(0, MAX_HISTORY_ITEMS);
+}
+
+// ---------- Canvas API: анімований міні-графік історії конвертацій ----------
+
+// Малює один кадр міні-графіка на Canvas (progress від 0 до 1)
+function drawHistoryChartFrame(canvas, items, progress) {
+  const ctx = canvas.getContext("2d");
+  const width = canvas.width;
+  const height = canvas.height;
+
+  // Обов'язкове очищення полотна перед кожним кадром
+  ctx.clearRect(0, 0, width, height);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillRect(0, 0, width, height);
+
+  if (!items || items.length === 0) {
+    ctx.fillStyle = "#475569";
+    ctx.font = "14px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      "Додайте конвертації в історію для побудови графіка",
+      width / 2,
+      height / 2,
+    );
+    return;
+  }
+
+  const safeProgress = Math.max(0, Math.min(1, Number(progress) || 0));
+
+  // Хронологічний порядок (зліва направо)
+  const series = [...items].reverse();
+  const values = series.map((item) => Math.max(Number(item.result) || 0, 0.01));
+  const logValues = values.map((v) => Math.log10(v));
+  const minLog = Math.min(...logValues);
+  const maxLog = Math.max(...logValues);
+  const logRange = maxLog - minLog || 1;
+
+  const minVal = Math.min(...series.map((item) => Number(item.result) || 0));
+  const maxVal = Math.max(...series.map((item) => Number(item.result) || 0));
+
+  const padLeft = 72;
+  const padRight = 32;
+  const padTop = 34;
+  const padBottom = 34;
+  const chartW = width - padLeft - padRight;
+  const chartH = height - padTop - padBottom;
+
+  // Фонова сітка та осі
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 3; i++) {
+    const y = padTop + (chartH / 3) * i;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(width - padRight, y);
+    ctx.stroke();
+  }
+
+  // Підписи осі Y (max і min)
+  ctx.fillStyle = "#475569";
+  ctx.font = "11px Inter, sans-serif";
+  ctx.textAlign = "right";
+  ctx.fillText(maxVal.toFixed(1), padLeft - 8, padTop + 4);
+  ctx.fillText(minVal.toFixed(1), padLeft - 8, padTop + chartH + 4);
+
+  // Координати точок з логарифмічним масштабуванням для наочності
+  const points = series.map((item, idx) => {
+    const x =
+      series.length === 1
+        ? padLeft + chartW / 2
+        : padLeft + (idx / (series.length - 1)) * chartW;
+    const norm = (logValues[idx] - minLog) / logRange;
+    const y = padTop + chartH - norm * chartH;
+    return { x, y, label: `${Number(item.result).toFixed(1)} ${item.to}` };
+  });
+
+  // Плавне промальовування ламаної лінії відповідно до safeProgress
+  if (points.length > 1) {
+    const totalSegments = points.length - 1;
+    const scaled = safeProgress * totalSegments;
+    const fullSegments = Math.min(Math.floor(scaled), totalSegments);
+    const partial = scaled - fullSegments;
+
+    ctx.strokeStyle = "#0f766e";
+    ctx.lineWidth = 3;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+
+    for (let i = 1; i <= fullSegments && i < points.length; i++) {
+      ctx.lineTo(points[i].x, points[i].y);
+    }
+
+    if (fullSegments < totalSegments) {
+      const p0 = points[fullSegments];
+      const p1 = points[fullSegments + 1];
+      ctx.lineTo(
+        p0.x + (p1.x - p0.x) * partial,
+        p0.y + (p1.y - p0.y) * partial,
+      );
+    }
+    ctx.stroke();
+  }
+
+  // Вузлові точки та підписи значень
+  const visibleCount = Math.min(
+    points.length,
+    Math.max(1, Math.ceil(safeProgress * points.length)),
+  );
+  for (let i = 0; i < visibleCount; i++) {
+    const pt = points[i];
+    if (!pt) continue;
+
+    ctx.fillStyle = "#1e3a5f";
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#1e293b";
+    ctx.font = "11px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(pt.label, pt.x, pt.y - 11);
+  }
 }
 
 // ---------- Компоненти Vue 3 ----------
@@ -257,11 +376,20 @@ Vue.createApp({
       history: [],
       storageError: "",
       useFallbackStorage: false,
+      chartFrameId: null,
     };
   },
   computed: {
     ratesArray() {
       return Object.entries(this.rates).map(([code, rate]) => ({ code, rate }));
+    },
+  },
+  watch: {
+    history: {
+      deep: true,
+      handler() {
+        this.$nextTick(() => this.replayChartAnimation());
+      },
     },
   },
   methods: {
@@ -273,6 +401,39 @@ Vue.createApp({
         minute: "2-digit",
         second: "2-digit",
       });
+    },
+    stopChartAnimation() {
+      if (this.chartFrameId !== null) {
+        cancelAnimationFrame(this.chartFrameId);
+        this.chartFrameId = null;
+      }
+    },
+    replayChartAnimation() {
+      const canvas = document.getElementById("history-chart");
+      if (!canvas) return;
+
+      this.stopChartAnimation();
+
+      if (this.history.length === 0) {
+        drawHistoryChartFrame(canvas, [], 1);
+        return;
+      }
+
+      const duration = 350;
+      const startTime = performance.now();
+
+      const step = (now) => {
+        const progress = Math.max(0, Math.min((now - startTime) / duration, 1));
+        drawHistoryChartFrame(canvas, this.history, progress);
+
+        if (progress < 1) {
+          this.chartFrameId = requestAnimationFrame(step);
+        } else {
+          this.chartFrameId = null;
+        }
+      };
+
+      this.chartFrameId = requestAnimationFrame(step);
     },
     async initHistoryStorage() {
       try {
@@ -361,5 +522,9 @@ Vue.createApp({
   mounted() {
     this.initHistoryStorage();
     this.loadRates();
+    this.$nextTick(() => this.replayChartAnimation());
+  },
+  beforeUnmount() {
+    this.stopChartAnimation();
   },
 }).mount("#app");

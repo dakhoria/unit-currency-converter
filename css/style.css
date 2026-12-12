@@ -262,6 +262,20 @@ h2 {
   color: var(--color-text-muted);
 }
 
+.chart-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--color-border-card);
+  border-radius: 8px;
+  background-color: #f8fafc;
+}
+
+#history-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .result-card {
   background-color: var(--color-result-bg);
   border: 1.5px solid var(--color-accent);
