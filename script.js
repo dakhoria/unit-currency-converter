@@ -1,5 +1,5 @@
-// Практикум 12: анімований міні-графік історії конвертацій на Canvas (варіант 6)
-// Дані беруться з IndexedDB/localStorage (ПР №11), анімація працює через requestAnimationFrame.
+// Практикум 13: SPA та власна клієнтська hash-маршрутизація (варіант 6)
+// Маршрути: "/" (конвертер + курси), "/history" (історія + Canvas), "/history/:id" (деталі), 404.
 
 const API_URL = "https://open.er-api.com/v6/latest/USD";
 const TARGET_CURRENCIES = ["EUR", "GBP", "PLN", "JPY"];
@@ -18,6 +18,63 @@ const FALLBACK_RATES = {
   PLN: 4.05,
   JPY: 152.0,
 };
+
+// ---------- Клієнтський роутер SPA (hash-based) ----------
+
+// Таблиця маршрутів: кожен патерн зіставляється з view-екраном; ":id" витягується як параметр
+const routes = [
+  { path: "/", view: "home" },
+  { path: "/history", view: "history" },
+  { path: "/history/:id", view: "history-detail" },
+];
+
+function matchRoute(path) {
+  const cleanPath = (path || "/").split("?")[0];
+  const pathParts = cleanPath.split("/").filter(Boolean);
+
+  for (const route of routes) {
+    const routeParts = route.path.split("/").filter(Boolean);
+    if (routeParts.length !== pathParts.length) continue;
+
+    const params = {};
+    const isMatch = routeParts.every((part, i) => {
+      if (part.startsWith(":")) {
+        params[part.slice(1)] = decodeURIComponent(pathParts[i]);
+        return true;
+      }
+      return part === pathParts[i];
+    });
+
+    if (isMatch) {
+      return { view: route.view, params };
+    }
+  }
+  return null;
+}
+
+function getCurrentHashPath() {
+  const raw = window.location.hash.slice(1);
+  return raw ? (raw.startsWith("/") ? raw : `/${raw}`) : "/";
+}
+
+function navigate(path) {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  if (window.location.hash === `#${normalized}`) {
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  } else {
+    window.location.hash = `#${normalized}`;
+  }
+}
+
+// Перехоплення кліків по внутрішніх посиланнях із data-link без перезавантаження сторінки
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-link]");
+  if (!link) return;
+  event.preventDefault();
+  const href = link.getAttribute("href") || "/";
+  const targetPath = href.startsWith("#") ? href.slice(1) : href;
+  navigate(targetPath);
+});
 
 // ---------- Робота з localStorage ----------
 
@@ -126,15 +183,12 @@ function getLatestTen(items) {
 
 // ---------- Canvas API: анімований міні-графік історії конвертацій ----------
 
-// Малює один кадр міні-графіка на Canvas (progress від 0 до 1)
 function drawHistoryChartFrame(canvas, items, progress) {
   const ctx = canvas.getContext("2d");
   const width = canvas.width;
   const height = canvas.height;
 
-  // Обов'язкове очищення полотна перед кожним кадром
   ctx.clearRect(0, 0, width, height);
-
   ctx.fillStyle = "#f8fafc";
   ctx.fillRect(0, 0, width, height);
 
@@ -151,8 +205,6 @@ function drawHistoryChartFrame(canvas, items, progress) {
   }
 
   const safeProgress = Math.max(0, Math.min(1, Number(progress) || 0));
-
-  // Хронологічний порядок (зліва направо)
   const series = [...items].reverse();
   const values = series.map((item) => Math.max(Number(item.result) || 0, 0.01));
   const logValues = values.map((v) => Math.log10(v));
@@ -170,7 +222,6 @@ function drawHistoryChartFrame(canvas, items, progress) {
   const chartW = width - padLeft - padRight;
   const chartH = height - padTop - padBottom;
 
-  // Фонова сітка та осі
   ctx.strokeStyle = "#cbd5e1";
   ctx.lineWidth = 1;
   for (let i = 0; i <= 3; i++) {
@@ -181,14 +232,12 @@ function drawHistoryChartFrame(canvas, items, progress) {
     ctx.stroke();
   }
 
-  // Підписи осі Y (max і min)
   ctx.fillStyle = "#475569";
   ctx.font = "11px Inter, sans-serif";
   ctx.textAlign = "right";
   ctx.fillText(maxVal.toFixed(1), padLeft - 8, padTop + 4);
   ctx.fillText(minVal.toFixed(1), padLeft - 8, padTop + chartH + 4);
 
-  // Координати точок з логарифмічним масштабуванням для наочності
   const points = series.map((item, idx) => {
     const x =
       series.length === 1
@@ -199,7 +248,6 @@ function drawHistoryChartFrame(canvas, items, progress) {
     return { x, y, label: `${Number(item.result).toFixed(1)} ${item.to}` };
   });
 
-  // Плавне промальовування ламаної лінії відповідно до safeProgress
   if (points.length > 1) {
     const totalSegments = points.length - 1;
     const scaled = safeProgress * totalSegments;
@@ -228,7 +276,6 @@ function drawHistoryChartFrame(canvas, items, progress) {
     ctx.stroke();
   }
 
-  // Вузлові точки та підписи значень
   const visibleCount = Math.min(
     points.length,
     Math.max(1, Math.ceil(safeProgress * points.length)),
@@ -368,6 +415,9 @@ Vue.createApp({
   components: { ConverterForm, RatesList },
   data() {
     return {
+      currentPath: "/",
+      currentView: "home",
+      routeParams: {},
       rates: { ...FALLBACK_RATES },
       meta: "",
       status: "",
@@ -383,16 +433,41 @@ Vue.createApp({
     ratesArray() {
       return Object.entries(this.rates).map(([code, rate]) => ({ code, rate }));
     },
+    selectedRecord() {
+      const targetId = String(this.routeParams.id || "");
+      return this.history.find((item) => String(item.id) === targetId) || null;
+    },
   },
   watch: {
     history: {
       deep: true,
       handler() {
-        this.$nextTick(() => this.replayChartAnimation());
+        if (this.currentView === "history") {
+          this.$nextTick(() => this.replayChartAnimation());
+        }
       },
+    },
+    currentView(newView) {
+      if (newView === "history") {
+        this.$nextTick(() => this.replayChartAnimation());
+      } else {
+        this.stopChartAnimation();
+      }
     },
   },
   methods: {
+    syncRoute() {
+      const path = getCurrentHashPath();
+      this.currentPath = path;
+      const matched = matchRoute(path);
+      if (matched) {
+        this.currentView = matched.view;
+        this.routeParams = matched.params;
+      } else {
+        this.currentView = "not-found";
+        this.routeParams = {};
+      }
+    },
     formatTimestamp(ts) {
       return new Date(ts).toLocaleString("uk-UA", {
         day: "2-digit",
@@ -460,11 +535,13 @@ Vue.createApp({
         ]);
         this.history = updated;
         saveToLocalStorage(updated);
+        navigate("/history");
         return;
       }
       try {
         await addItem(entry);
         await this.loadHistoryFromDB();
+        navigate("/history");
       } catch (error) {
         this.storageError = "Не вдалося зберегти запис у IndexedDB.";
         console.error("Помилка запису в IndexedDB:", error);
@@ -520,11 +597,13 @@ Vue.createApp({
     },
   },
   mounted() {
+    this.syncRoute();
+    window.addEventListener("hashchange", this.syncRoute);
     this.initHistoryStorage();
     this.loadRates();
-    this.$nextTick(() => this.replayChartAnimation());
   },
   beforeUnmount() {
+    window.removeEventListener("hashchange", this.syncRoute);
     this.stopChartAnimation();
   },
 }).mount("#app");
