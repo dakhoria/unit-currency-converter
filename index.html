@@ -44,6 +44,9 @@
 
         <section id="history-section" class="section result-card">
           <h2>Історія конвертацій</h2>
+          <p v-if="storageError" class="rates-status is-error">
+            {{ storageError }}
+          </p>
           <p v-if="history.length === 0" class="rates-meta">
             Збережених конвертацій ще немає.
           </p>
@@ -53,10 +56,15 @@
               :key="entry.id"
               class="rate-item history-row"
             >
-              <span
-                >{{ entry.amount.toFixed(2) }} {{ entry.from }} = {{
-                entry.result.toFixed(2) }} {{ entry.to }}</span
-              >
+              <div class="history-info">
+                <span
+                  >{{ Number(entry.amount).toFixed(2) }} {{ entry.from }} = {{
+                  Number(entry.result).toFixed(2) }} {{ entry.to }}</span
+                >
+                <small class="history-time"
+                  >{{ formatTimestamp(entry.timestamp) }}</small
+                >
+              </div>
               <button
                 type="button"
                 class="btn-remove"
@@ -67,15 +75,17 @@
               </button>
             </li>
           </ul>
-          <p class="rates-count">Записів в історії: {{ history.length }}</p>
+          <p class="rates-count">
+            Останні записи (до 10): {{ history.length }}
+          </p>
         </section>
       </main>
     </div>
 
     <footer class="site-footer">
       <p>
-        Примітка: реалізовано на Vue 3 (CDN), курси завантажуються з
-        ExchangeRate-API.
+        Примітка: реалізовано на Vue 3 (CDN), історія зберігається в IndexedDB /
+        localStorage.
       </p>
     </footer>
   </body>
