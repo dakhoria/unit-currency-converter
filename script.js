@@ -1,8 +1,8 @@
-// Практикум 13: SPA та власна клієнтська hash-маршрутизація (варіант 6)
+// Практикум 14: SPA + клієнтський fetch перемкнуто на локальний Node.js сервер (/api/rates)
 // Маршрути: "/" (конвертер + курси), "/history" (історія + Canvas), "/history/:id" (деталі), 404.
 
-const API_URL = "https://open.er-api.com/v6/latest/USD";
-const TARGET_CURRENCIES = ["EUR", "GBP", "PLN", "JPY"];
+const API_URL = "/api/rates";
+const TARGET_CURRENCIES = ["EUR", "GBP", "PLN", "JPY", "UAH"];
 
 const LS_HISTORY_KEY = "converter_history";
 const LS_MIGRATED_KEY = "converter_migrated";
@@ -17,11 +17,11 @@ const FALLBACK_RATES = {
   GBP: 0.79,
   PLN: 4.05,
   JPY: 152.0,
+  UAH: 41.65,
 };
 
 // ---------- Клієнтський роутер SPA (hash-based) ----------
 
-// Таблиця маршрутів: кожен патерн зіставляється з view-екраном; ":id" витягується як параметр
 const routes = [
   { path: "/", view: "home" },
   { path: "/history", view: "history" },
@@ -66,7 +66,6 @@ function navigate(path) {
   }
 }
 
-// Перехоплення кліків по внутрішніх посиланнях із data-link без перезавантаження сторінки
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a[data-link]");
   if (!link) return;
@@ -307,13 +306,14 @@ const ConverterForm = {
     return {
       amount: 100,
       fromUnit: "USD",
-      toUnit: "EUR",
+      toUnit: "UAH",
       currencies: [
         { code: "USD", label: "USD — Долар США" },
         { code: "EUR", label: "EUR — Євро" },
         { code: "GBP", label: "GBP — Фунт стерлінгів" },
         { code: "PLN", label: "PLN — Польський злотий" },
         { code: "JPY", label: "JPY — Японська єна" },
+        { code: "UAH", label: "UAH — Українська гривня" },
       ],
     };
   },
@@ -392,7 +392,7 @@ const RatesList = {
   template: `
         <section id="rates-section" class="section">
             <div class="section-header">
-                <h2>Актуальні курси валют</h2>
+                <h2>Актуальні курси валют (Node.js API)</h2>
                 <button type="button" class="btn-secondary" :disabled="isLoading" @click="$emit('refresh')">
                     {{ isLoading ? 'Завантаження...' : 'Оновити курси' }}
                 </button>
@@ -564,7 +564,7 @@ Vue.createApp({
     async loadRates() {
       this.isLoading = true;
       this.isError = false;
-      this.status = "Завантаження курсів...";
+      this.status = "Завантаження курсів із локального сервера...";
 
       try {
         const response = await fetch(API_URL, { cache: "no-store" });
@@ -581,15 +581,14 @@ Vue.createApp({
         this.rates = nextRates;
         const dateLabel = data.time_last_update_utc
           ? data.time_last_update_utc.slice(0, 16)
-          : "актуальні";
-        this.meta = `Базова валюта: ${base} · Оновлено: ${dateLabel}`;
+          : "локальні";
+        this.meta = `Джерело: ${data.provider || "localhost"} · База: ${base} · ${dateLabel}`;
         this.status = "";
       } catch (error) {
         this.rates = { ...FALLBACK_RATES };
         this.meta = "Базова валюта: USD · Резервні курси";
         this.isError = true;
-        this.status =
-          "Не вдалося завантажити курси валют. Перевірте підключення до інтернету.";
+        this.status = "Не вдалося завантажити курси з локального сервера.";
         console.error("Помилка завантаження курсів:", error);
       } finally {
         this.isLoading = false;
