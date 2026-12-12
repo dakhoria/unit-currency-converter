@@ -337,6 +337,18 @@ h2 {
   background-color: var(--color-surface);
 }
 
+.history-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.history-time {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
 .btn-remove {
   background: transparent;
   border: none;

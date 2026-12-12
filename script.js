@@ -1,9 +1,15 @@
-// Обрано Vue 3 (CDN), оскільки він забезпечує лаконічну реактивність (data, computed, v-for)
-// без потреби в Node.js, збірнику або повільній трансляції JSX через Babel у браузері.
-// Ручний DOM-рендер із ПР №7 (renderRates / createElement / innerHTML) замінено компонентами Vue.
+// Практикум 11: збереження історії конвертацій у localStorage та IndexedDB (варіант 6)
+// Схема IndexedDB: база "ConverterDB" (v1), object store "history" (keyPath: "id", autoIncrement: true)
 
 const API_URL = "https://open.er-api.com/v6/latest/USD";
 const TARGET_CURRENCIES = ["EUR", "GBP", "PLN", "JPY"];
+
+const LS_HISTORY_KEY = "converter_history";
+const LS_MIGRATED_KEY = "converter_migrated";
+const DB_NAME = "ConverterDB";
+const DB_VERSION = 1;
+const STORE_NAME = "history";
+const MAX_HISTORY_ITEMS = 10;
 
 const FALLBACK_RATES = {
   USD: 1,
@@ -13,7 +19,119 @@ const FALLBACK_RATES = {
   JPY: 152.0,
 };
 
-// Компонент форми конвертера (варіант 6): власний реактивний стан і computed-результат
+// ---------- Робота з localStorage (JSON.stringify / JSON.parse + try/catch) ----------
+
+function saveToLocalStorage(items) {
+  try {
+    localStorage.setItem(LS_HISTORY_KEY, JSON.stringify(items));
+  } catch (error) {
+    console.error("Помилка запису в localStorage:", error);
+  }
+}
+
+function loadFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem(LS_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    console.error("Пошкоджені дані в localStorage:", error);
+    return [];
+  }
+}
+
+// ---------- Робота з IndexedDB (Promise-обгортка та CRUD-операції) ----------
+
+// Відкриває базу ConverterDB і створює object store "history" при першому запуску
+function openDB() {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) {
+      reject(new Error("IndexedDB не підтримується браузером"));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = (event) => {
+      const db = event.target.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, {
+          keyPath: "id",
+          autoIncrement: true,
+        });
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+// Додає або оновлює запис конвертації в IndexedDB через транзакцію readwrite
+async function addItem(record) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const request = tx.objectStore(STORE_NAME).put(record);
+    tx.oncomplete = () => resolve(request.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+// Зчитує всі записи історії конвертацій з IndexedDB через транзакцію readonly
+async function getAllItems() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const request = tx.objectStore(STORE_NAME).getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+// Видаляє запис за id з IndexedDB через транзакцію readwrite
+async function deleteItem(id) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+// Одноразова міграція наявних даних із localStorage в IndexedDB
+async function migrateFromLocalStorage() {
+  if (localStorage.getItem(LS_MIGRATED_KEY) === "true") {
+    return;
+  }
+
+  const existingInDb = await getAllItems();
+  const localItems = loadFromLocalStorage();
+
+  if (existingInDb.length === 0 && localItems.length > 0) {
+    for (const item of localItems) {
+      await addItem({
+        from: item.from,
+        to: item.to,
+        amount: Number(item.amount),
+        result: Number(item.result),
+        timestamp: item.timestamp || Date.now(),
+      });
+    }
+  }
+
+  localStorage.setItem(LS_MIGRATED_KEY, "true");
+}
+
+// Повертає останні 10 записів, відсортованих за timestamp (від найновішого)
+function getLatestTen(items) {
+  return [...items]
+    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+    .slice(0, MAX_HISTORY_ITEMS);
+}
+
+// ---------- Компоненти Vue 3 ----------
+
 const ConverterForm = {
   props: {
     rates: { type: Object, required: true },
@@ -34,7 +152,6 @@ const ConverterForm = {
     };
   },
   computed: {
-    // Похідне значення: перераховується автоматично при зміні amount, fromUnit або toUnit
     result() {
       const val = Number(this.amount);
       if (!val || val <= 0) return null;
@@ -56,11 +173,11 @@ const ConverterForm = {
     saveToHistory() {
       if (this.result === null) return;
       this.$emit("save", {
-        id: Date.now(),
-        amount: Number(this.amount),
         from: this.fromUnit,
         to: this.toUnit,
-        result: this.result,
+        amount: Number(this.amount),
+        result: Number(this.result.toFixed(2)),
+        timestamp: Date.now(),
       });
     },
   },
@@ -97,7 +214,6 @@ const ConverterForm = {
     `,
 };
 
-// Компонент списку курсів: отримує масив через props, рендерить v-for із :key
 const RatesList = {
   props: {
     items: { type: Array, required: true },
@@ -129,7 +245,6 @@ const RatesList = {
     `,
 };
 
-// Кореневий застосунок Vue 3
 Vue.createApp({
   components: { ConverterForm, RatesList },
   data() {
@@ -140,6 +255,8 @@ Vue.createApp({
       isError: false,
       isLoading: false,
       history: [],
+      storageError: "",
+      useFallbackStorage: false,
     };
   },
   computed: {
@@ -148,11 +265,63 @@ Vue.createApp({
     },
   },
   methods: {
-    addHistoryItem(entry) {
-      this.history.unshift(entry);
+    formatTimestamp(ts) {
+      return new Date(ts).toLocaleString("uk-UA", {
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
     },
-    removeHistoryItem(id) {
-      this.history = this.history.filter((item) => item.id !== id);
+    async initHistoryStorage() {
+      try {
+        await migrateFromLocalStorage();
+        await this.loadHistoryFromDB();
+      } catch (error) {
+        this.useFallbackStorage = true;
+        this.storageError =
+          "Локальна база IndexedDB недоступна. Використано резервне збереження в localStorage.";
+        this.history = getLatestTen(loadFromLocalStorage());
+        console.error("Помилка відкриття IndexedDB:", error);
+      }
+    },
+    async loadHistoryFromDB() {
+      const allRecords = await getAllItems();
+      this.history = getLatestTen(allRecords);
+      saveToLocalStorage(this.history);
+    },
+    async addHistoryItem(entry) {
+      if (this.useFallbackStorage) {
+        const updated = getLatestTen([
+          { id: Date.now(), ...entry },
+          ...this.history,
+        ]);
+        this.history = updated;
+        saveToLocalStorage(updated);
+        return;
+      }
+      try {
+        await addItem(entry);
+        await this.loadHistoryFromDB();
+      } catch (error) {
+        this.storageError = "Не вдалося зберегти запис у IndexedDB.";
+        console.error("Помилка запису в IndexedDB:", error);
+      }
+    },
+    async removeHistoryItem(id) {
+      if (this.useFallbackStorage) {
+        this.history = this.history.filter((item) => item.id !== id);
+        saveToLocalStorage(this.history);
+        return;
+      }
+      try {
+        await deleteItem(id);
+        await this.loadHistoryFromDB();
+      } catch (error) {
+        this.storageError = "Не вдалося видалити запис із IndexedDB.";
+        console.error("Помилка видалення з IndexedDB:", error);
+      }
     },
     async loadRates() {
       this.isLoading = true;
@@ -190,6 +359,7 @@ Vue.createApp({
     },
   },
   mounted() {
+    this.initHistoryStorage();
     this.loadRates();
   },
 }).mount("#app");
