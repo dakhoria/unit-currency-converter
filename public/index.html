@@ -11,7 +11,13 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/style.css" />
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js" defer></script>
+    <!-- Пункт 1: фіксована версія Vue 3.5.13 із перевіркою цілісності SRI -->
+    <script
+      src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"
+      integrity="sha384-W/1Fp/LgAYO/oTn9Gs+PbeWuMuq1eQCnUMPCeg8POmMYchhzxctjEqtbiCIxDOON"
+      crossorigin="anonymous"
+      defer
+    ></script>
     <script src="script.js" defer></script>
   </head>
   <body>
@@ -76,7 +82,6 @@
                   </div>
                   <button type="submit" class="btn">Перевірити</button>
                 </div>
-                <!-- БЕЗПЕЧНО (ПІСЛЯ виправлення): текстова інтерполяція (еквівалент textContent) -->
                 <p
                   v-if="serverCheckMessage"
                   id="server-check-output"
@@ -94,6 +99,7 @@
             :status="status"
             :is-error="isError"
             :is-loading="isLoading"
+            :freshness="ratesFreshness"
             @refresh="loadRates"
           ></rates-list>
         </div>
@@ -248,8 +254,8 @@
 
       <footer class="site-footer">
         <p>
-          Примітка: SPA на Vue 3 (CDN), Node.js API, IndexedDB, Canvas API та
-          XSS-захист.
+          Примітка: SPA на Vue 3.5.13 (SRI), Node.js API, IndexedDB-кеш, Canvas
+          API та заголовки безпеки.
         </p>
       </footer>
     </div>

@@ -1,4 +1,8 @@
-// Практикум 15: аудит безпеки, захист від XSS (безпечний вивід тексту замість innerHTML + escapeHtml)
+// Додаткове завдання (extra-1):
+// - AbortController із таймаутом (5000 мс), скасуванням попереднього запиту та захистом від race condition
+// - Розрізнені повідомлення про таймаут, помилку сервера та відсутність мережі
+// - Кеш останніх успішних курсів у IndexedDB (rates_cache) з терміном актуальності (TTL = 60 с)
+//   та індикатором «актуальні / застарілі / відсутні»
 
 const API_URL = "/api/rates";
 const TARGET_CURRENCIES = ["EUR", "GBP", "PLN", "JPY", "UAH"];
@@ -6,18 +10,13 @@ const TARGET_CURRENCIES = ["EUR", "GBP", "PLN", "JPY", "UAH"];
 const LS_HISTORY_KEY = "converter_history";
 const LS_MIGRATED_KEY = "converter_migrated";
 const DB_NAME = "ConverterDB";
-const DB_VERSION = 1;
+const DB_VERSION = 2; // Підвищено версію для додавання objectStore rates_cache
 const STORE_NAME = "history";
+const RATES_CACHE_STORE = "rates_cache";
+const RATES_CACHE_KEY = "latest";
+const RATES_CACHE_TTL_MS = 60 * 1000; // 60 секунд актуальності кешу
+const FETCH_TIMEOUT_MS = 5000;
 const MAX_HISTORY_ITEMS = 10;
-
-const FALLBACK_RATES = {
-  USD: 1,
-  EUR: 0.92,
-  GBP: 0.79,
-  PLN: 4.05,
-  JPY: 152.0,
-  UAH: 41.65,
-};
 
 function escapeHtml(str) {
   const map = {
@@ -29,6 +28,8 @@ function escapeHtml(str) {
   };
   return String(str).replace(/[&<>"']/g, (ch) => map[ch]);
 }
+
+// ---------- Клієнтський роутер SPA (hash-based) ----------
 
 const routes = [
   { path: "/", view: "home" },
@@ -83,6 +84,8 @@ document.addEventListener("click", (event) => {
   navigate(targetPath);
 });
 
+// ---------- localStorage ----------
+
 function saveToLocalStorage(items) {
   try {
     localStorage.setItem(LS_HISTORY_KEY, JSON.stringify(items));
@@ -102,6 +105,8 @@ function loadFromLocalStorage() {
   }
 }
 
+// ---------- IndexedDB (history + rates_cache) ----------
+
 function openDB() {
   return new Promise((resolve, reject) => {
     if (!("indexedDB" in window)) {
@@ -117,6 +122,9 @@ function openDB() {
           keyPath: "id",
           autoIncrement: true,
         });
+      }
+      if (!db.objectStoreNames.contains(RATES_CACHE_STORE)) {
+        db.createObjectStore(RATES_CACHE_STORE, { keyPath: "key" });
       }
     };
 
@@ -155,6 +163,31 @@ async function deleteItem(id) {
   });
 }
 
+async function saveRatesCache(rates, meta) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(RATES_CACHE_STORE, "readwrite");
+    tx.objectStore(RATES_CACHE_STORE).put({
+      key: RATES_CACHE_KEY,
+      rates,
+      meta,
+      savedAt: Date.now(),
+    });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function loadRatesCache() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(RATES_CACHE_STORE, "readonly");
+    const request = tx.objectStore(RATES_CACHE_STORE).get(RATES_CACHE_KEY);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error);
+  });
+}
+
 async function migrateFromLocalStorage() {
   if (localStorage.getItem(LS_MIGRATED_KEY) === "true") {
     return;
@@ -183,6 +216,8 @@ function getLatestTen(items) {
     .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
     .slice(0, MAX_HISTORY_ITEMS);
 }
+
+// ---------- Canvas API ----------
 
 function drawHistoryChartFrame(canvas, items, progress) {
   const ctx = canvas.getContext("2d");
@@ -297,6 +332,8 @@ function drawHistoryChartFrame(canvas, items, progress) {
   }
 }
 
+// ---------- Компоненти Vue 3 ----------
+
 const ConverterForm = {
   props: {
     rates: { type: Object, required: true },
@@ -318,14 +355,19 @@ const ConverterForm = {
     };
   },
   computed: {
+    hasRates() {
+      return Object.keys(this.rates).length > 0;
+    },
     result() {
       const val = Number(this.amount);
-      if (!val || val <= 0) return null;
-      const fromRate = this.rates[this.fromUnit] ?? 1;
-      const toRate = this.rates[this.toUnit] ?? 1;
+      if (!this.hasRates || !Number.isFinite(val) || val <= 0) return null;
+      const fromRate = this.rates[this.fromUnit];
+      const toRate = this.rates[this.toUnit];
+      if (!fromRate || !toRate) return null;
       return (val / fromRate) * toRate;
     },
     formattedResult() {
+      if (!this.hasRates) return "Курси відсутні — натисніть «Оновити курси»";
       if (this.result === null) return "Введіть додатну суму";
       return `${Number(this.amount).toFixed(2)} ${this.fromUnit} = ${this.result.toFixed(2)} ${this.toUnit}`;
     },
@@ -387,25 +429,36 @@ const RatesList = {
     status: { type: String, default: "" },
     isError: { type: Boolean, default: false },
     isLoading: { type: Boolean, default: false },
+    freshness: { type: String, default: "missing" }, // 'fresh' | 'stale' | 'missing'
   },
   emits: ["refresh"],
+  computed: {
+    freshnessLabel() {
+      if (this.freshness === "fresh") return "Стан курсів: актуальні";
+      if (this.freshness === "stale")
+        return "Стан курсів: застарілі (з кешу IndexedDB)";
+      return "Стан курсів: відсутні";
+    },
+  },
   template: `
         <section id="rates-section" class="section">
             <div class="section-header">
                 <h2>Актуальні курси валют (Node.js API)</h2>
-                <button type="button" class="btn-secondary" :disabled="isLoading" @click="$emit('refresh')">
-                    {{ isLoading ? 'Завантаження...' : 'Оновити курси' }}
+                <button type="button" class="btn-secondary" @click="$emit('refresh')">
+                    {{ isLoading ? 'Оновлення...' : 'Оновити курси' }}
                 </button>
             </div>
+            <p :class="['rates-status', freshness === 'fresh' ? 'is-loading' : 'is-error']">{{ freshnessLabel }}</p>
             <p v-if="meta" class="rates-meta">{{ meta }}</p>
             <p v-if="status" :class="['rates-status', isError ? 'is-error' : 'is-loading']">{{ status }}</p>
-            <ul id="rates-list" class="rates-list">
+            <ul v-if="items.length > 0" id="rates-list" class="rates-list">
                 <li v-for="item in items" :key="item.code"
                     :class="['rate-item', { 'big-rate': item.rate > 10 }]"
                     :data-rate="item.rate">
                     {{ item.code }}: {{ item.rate }}
                 </li>
             </ul>
+            <p v-else class="rates-meta">Дані про курси відсутні.</p>
             <p class="rates-count">Усього валют: {{ items.length }}</p>
         </section>
     `,
@@ -418,7 +471,9 @@ Vue.createApp({
       currentPath: "/",
       currentView: "home",
       routeParams: {},
-      rates: { ...FALLBACK_RATES },
+      rates: {},
+      ratesSavedAt: null,
+      nowTick: Date.now(),
       meta: "",
       status: "",
       isError: false,
@@ -430,11 +485,22 @@ Vue.createApp({
       serverCheckCode: "UAH",
       serverCheckMessage: "",
       serverCheckIsError: false,
+      ratesAbortController: null,
+      latestRatesRequestId: 0,
+      freshnessTimerId: null,
     };
   },
   computed: {
     ratesArray() {
       return Object.entries(this.rates).map(([code, rate]) => ({ code, rate }));
+    },
+    ratesFreshness() {
+      if (Object.keys(this.rates).length === 0 || !this.ratesSavedAt) {
+        return "missing";
+      }
+      return this.nowTick - this.ratesSavedAt <= RATES_CACHE_TTL_MS
+        ? "fresh"
+        : "stale";
     },
     selectedRecord() {
       const targetId = String(this.routeParams.id || "");
@@ -487,7 +553,7 @@ Vue.createApp({
 
         this.serverCheckIsError = false;
         this.serverCheckMessage = `Сервер: ${data.amount} ${data.from} = ${data.converted} ${data.to} (курс ${data.rate})`;
-      } catch (error) {
+      } catch {
         this.serverCheckIsError = true;
         this.serverCheckMessage =
           "Не вдалося звернутися до локального сервера.";
@@ -586,15 +652,56 @@ Vue.createApp({
         console.error("Помилка видалення з IndexedDB:", error);
       }
     },
+    async restoreRatesFromCache() {
+      try {
+        const cached = await loadRatesCache();
+        if (cached && cached.rates && Object.keys(cached.rates).length > 0) {
+          this.rates = cached.rates;
+          this.ratesSavedAt = cached.savedAt;
+          this.meta = cached.meta || "Відновлено з кешу IndexedDB";
+          this.nowTick = Date.now();
+        }
+      } catch (error) {
+        console.error("Не вдалося прочитати кеш курсів із IndexedDB:", error);
+      }
+    },
     async loadRates() {
+      // Скасування попереднього активного запиту при швидких повторних діях
+      if (this.ratesAbortController) {
+        this.ratesAbortController.abort("superseded");
+      }
+
+      const controller = new AbortController();
+      this.ratesAbortController = controller;
+      const requestId = ++this.latestRatesRequestId;
+      let didTimeout = false;
+
+      const timeoutId = setTimeout(() => {
+        didTimeout = true;
+        controller.abort("timeout");
+      }, FETCH_TIMEOUT_MS);
+
       this.isLoading = true;
       this.isError = false;
       this.status = "Завантаження курсів із локального сервера...";
 
       try {
-        const response = await fetch(API_URL, { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const response = await fetch(API_URL, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          const httpErr = new Error(`HTTP ${response.status}`);
+          httpErr.isServerError = true;
+          httpErr.statusCode = response.status;
+          throw httpErr;
+        }
+
         const data = await response.json();
+
+        // Захист від race condition: ігноруємо відповідь, якщо вже є новіший запит
+        if (requestId !== this.latestRatesRequestId) return;
 
         const base = data.base_code || "USD";
         const nextRates = { [base]: 1 };
@@ -603,31 +710,62 @@ Vue.createApp({
             nextRates[code] = Number(data.rates[code].toFixed(4));
           }
         }
+
         this.rates = nextRates;
+        this.ratesSavedAt = Date.now();
+        this.nowTick = this.ratesSavedAt;
         const dateLabel = data.time_last_update_utc
           ? data.time_last_update_utc.slice(0, 16)
           : "локальні";
         this.meta = `Джерело: ${data.provider || "localhost"} · База: ${base} · ${dateLabel}`;
         this.status = "";
+
+        await saveRatesCache(nextRates, this.meta).catch(() => {});
       } catch (error) {
-        this.rates = { ...FALLBACK_RATES };
-        this.meta = "Базова валюта: USD · Резервні курси";
+        // Якщо запит скасовано новішим кліком — просто тихо виходимо
+        if (
+          requestId !== this.latestRatesRequestId ||
+          controller.signal.reason === "superseded"
+        ) {
+          return;
+        }
+
         this.isError = true;
-        this.status = "Не вдалося завантажити курси з локального сервера.";
-        console.error("Помилка завантаження курсів:", error);
+        if (didTimeout || controller.signal.reason === "timeout") {
+          this.status = `Таймаут запиту (${FETCH_TIMEOUT_MS / 1000} с): сервер не відповів вчасно.`;
+        } else if (error.isServerError) {
+          this.status = `Помилка сервера (HTTP ${error.statusCode}): не вдалося отримати курси.`;
+        } else {
+          this.status =
+            "Відсутнє з'єднання з мережею або локальний сервер недоступний.";
+        }
       } finally {
-        this.isLoading = false;
+        clearTimeout(timeoutId);
+        if (requestId === this.latestRatesRequestId) {
+          this.isLoading = false;
+          this.ratesAbortController = null;
+        }
       }
     },
   },
-  mounted() {
+  async mounted() {
     this.syncRoute();
     window.addEventListener("hashchange", this.syncRoute);
-    this.initHistoryStorage();
+    this.freshnessTimerId = setInterval(() => {
+      this.nowTick = Date.now();
+    }, 5000);
+    await this.initHistoryStorage();
+    await this.restoreRatesFromCache();
     this.loadRates();
   },
   beforeUnmount() {
     window.removeEventListener("hashchange", this.syncRoute);
+    if (this.ratesAbortController) {
+      this.ratesAbortController.abort("unmount");
+    }
+    if (this.freshnessTimerId) {
+      clearInterval(this.freshnessTimerId);
+    }
     this.stopChartAnimation();
   },
 }).mount("#app");
